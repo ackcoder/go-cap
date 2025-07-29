@@ -62,7 +62,7 @@ type (
 	// 质询数据内容
 	ChallengeData struct {
 		Challenge ChallengeItem `json:"challenge"`
-		Expires   int64         `json:"expires"` //过期时间,秒级时间戳
+		Expires   int64         `json:"expires"` //过期时间,毫秒级时间戳
 		Token     string        `json:"token"`   //质询令牌
 	}
 	ChallengeItem struct {
@@ -72,7 +72,7 @@ type (
 	}
 	// 验证令牌内容
 	TokenData struct {
-		Expires int64  `json:"expires,omitzero"` //过期时间,秒级时间戳
+		Expires int64  `json:"expires,omitzero"` //过期时间,毫秒级时间戳
 		Token   string `json:"token,omitzero"`   //验证令牌
 	}
 
@@ -131,13 +131,14 @@ func (c *Cap) CreateChallenge(ctx context.Context) (*ChallengeData, error) {
 		return nil, ErrStorageNotDefined
 	}
 
+	exp := time.Now().Add(c.challengeExpires).Unix()
 	data := &ChallengeData{
 		Challenge: ChallengeItem{
 			C: c.challengeCount,
 			S: c.challengeSize,
 			D: c.challengeDifficulty,
 		},
-		Expires: time.Now().Add(c.challengeExpires).Unix(),
+		Expires: exp * 1000,
 	}
 
 	token, err := generateRandomHex(c.challengeTokenSize)
@@ -146,7 +147,7 @@ func (c *Cap) CreateChallenge(ctx context.Context) (*ChallengeData, error) {
 	}
 	data.Token = token
 
-	c.storage.SetChallenge(ctx, token, data.Expires)
+	c.storage.SetChallenge(ctx, token, exp)
 
 	return data, nil
 }
@@ -198,14 +199,14 @@ func (c *Cap) RedeemChallenge(ctx context.Context, token string, solutions []int
 		return nil, errors.Join(ErrGenerateFailed, err)
 	}
 	hash := calculateHashHex(vertoken)
-	expires := time.Now().Add(c.tokenExpires).Unix()
+	exp := time.Now().Add(c.tokenExpires).Unix()
 
 	// 保存验证令牌Key(id:hash)
-	c.storage.SetToken(ctx, fmt.Sprintf("%s:%s", id, hash), expires)
+	c.storage.SetToken(ctx, fmt.Sprintf("%s:%s", id, hash), exp)
 
 	// 返回验证令牌(id:vertoken)
 	return &TokenData{
-		Expires: expires,
+		Expires: exp * 1000,
 		Token:   fmt.Sprintf("%s:%s", id, vertoken),
 	}, nil
 }
