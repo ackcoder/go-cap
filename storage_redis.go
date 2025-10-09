@@ -47,19 +47,19 @@ func NewRedisStorage(conf *RedisStorageConfig) (*RedisStorage, error) {
 	}, nil
 }
 
-func (rs *RedisStorage) SetChallenge(ctx context.Context, token string, expiresTs int64) error {
+func (rs *RedisStorage) SetChallenge(ctx context.Context, token string, expiresMTs int64) error {
 	k := rs.challengePrefix + token
-	exp := time.Until(time.Unix(expiresTs, 0))
-	return rs.client.Set(ctx, k, expiresTs, exp).Err()
+	exp := time.Until(time.UnixMilli(expiresMTs))
+	return rs.client.Set(ctx, k, expiresMTs, exp).Err()
 }
 
-func (rs *RedisStorage) GetChallenge(ctx context.Context, token string, isGetDel ...bool) (ts int64, exists bool) {
+func (rs *RedisStorage) GetChallenge(ctx context.Context, token string, isGetDel ...bool) (mts int64, exists bool) {
 	var err error
 	k := rs.challengePrefix + token
 	if len(isGetDel) > 0 && isGetDel[0] {
-		ts, err = rs.client.GetDel(ctx, k).Int64()
+		mts, err = rs.client.GetDel(ctx, k).Int64()
 	} else {
-		ts, err = rs.client.Get(ctx, k).Int64()
+		mts, err = rs.client.Get(ctx, k).Int64()
 	}
 	if err != nil {
 		return
@@ -68,19 +68,19 @@ func (rs *RedisStorage) GetChallenge(ctx context.Context, token string, isGetDel
 	return
 }
 
-func (rs *RedisStorage) SetToken(ctx context.Context, key string, expiresTs int64) error {
+func (rs *RedisStorage) SetToken(ctx context.Context, key string, expiresMTs int64) error {
 	k := rs.tokenPrefix + key
-	exp := time.Until(time.Unix(expiresTs, 0))
-	return rs.client.Set(ctx, k, expiresTs, exp).Err()
+	exp := time.Until(time.UnixMilli(expiresMTs))
+	return rs.client.Set(ctx, k, expiresMTs, exp).Err()
 }
 
-func (rs *RedisStorage) GetToken(ctx context.Context, key string, isGetDel ...bool) (ts int64, exists bool) {
+func (rs *RedisStorage) GetToken(ctx context.Context, key string, isGetDel ...bool) (mts int64, exists bool) {
 	var err error
 	k := rs.tokenPrefix + key
 	if len(isGetDel) > 0 && isGetDel[0] {
-		ts, err = rs.client.GetDel(ctx, k).Int64()
+		mts, err = rs.client.GetDel(ctx, k).Int64()
 	} else {
-		ts, err = rs.client.Get(ctx, k).Int64()
+		mts, err = rs.client.Get(ctx, k).Int64()
 	}
 	if err != nil {
 		return
@@ -89,7 +89,5 @@ func (rs *RedisStorage) GetToken(ctx context.Context, key string, isGetDel ...bo
 	return
 }
 
-func (s *RedisStorage) Cleanup() error {
-	// 注: redis 会自动清理过期键
-	return nil
-}
+// 注: redis 会自动清理过期键
+func (s *RedisStorage) Cleanup() error { return nil }

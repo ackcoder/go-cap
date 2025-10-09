@@ -32,11 +32,11 @@ const (
 )
 
 var (
-	ErrInvalidChallenge  = errors.New("invalid challenge body")        //非法质询参数
-	ErrChallengeExpired  = errors.New("challenge expired")             //质询令牌过期
-	ErrInvalidSolutions  = errors.New("invalid solutions")             //非法解方案组参数
-	ErrGenerateFailed    = errors.New("generate random string failed") //生成随机串失败
-	ErrStorageNotDefined = errors.New("storage not defined")           //未定义存储实例
+	ErrInvalidChallenge = errors.New("invalid challenge body")        //非法质询参数
+	ErrChallengeExpired = errors.New("challenge expired")             //质询令牌过期
+	ErrInvalidSolutions = errors.New("invalid solutions")             //非法解方案组参数
+	ErrGenerateFailed   = errors.New("generate random string failed") //生成随机串失败
+	ErrStorageFailed    = errors.New("storage operation failed")      //存储操作失败
 )
 
 type (
@@ -52,10 +52,11 @@ type (
 		tokenExpires    time.Duration //验证令牌过期时间. 默认20分钟
 		tokenVerifyOnce bool          //验证令牌一次性检查. 默认true
 
-		limiterRPS   int //限流器每秒通过数. 默认10次/秒
-		limiterBurst int //限流器最大突发容量数. 默认50次突发
+		limiter      [3]*rate.Limiter //令牌桶限流器组, 在使用 Handlexxx 方法时生效
+		limiterRPS   int              //限流器每秒通过数. 默认10次/秒
+		limiterBurst int              //限流器最大突发容量数. 默认50次突发
 
-		limiter [3]*rate.Limiter //令牌桶限流器组, 在使用 Handlexxx 方法时生效
+		// 存储实例, 默认为内存实现
 		storage Storage
 	}
 
@@ -108,18 +109,20 @@ func New(opts ...CapOption) *Cap {
 
 		limiterRPS:   defaultHttpHandleLimitRPS,
 		limiterBurst: defaultHttpHandleLimitBurst,
-
-		storage: NewMemoryStorage(),
 	}
 	for _, opt := range opts {
 		opt(c)
 	}
 
-	if c.limiterRPS+c.limiterBurst > 0 {
+	if c.storage == nil {
+		c.storage = NewMemoryStorage()
+	}
+	if c.limiterRPS > 0 && c.limiterBurst > 0 {
+		interval := time.Second / time.Duration(c.limiterRPS)
 		c.limiter = [3]*rate.Limiter{
-			rate.NewLimiter(rate.Every(time.Second/time.Duration(c.limiterRPS)), c.limiterBurst),
-			rate.NewLimiter(rate.Every(time.Second/time.Duration(c.limiterRPS)), c.limiterBurst),
-			rate.NewLimiter(rate.Every(time.Second/time.Duration(c.limiterRPS)), c.limiterBurst),
+			rate.NewLimiter(rate.Every(interval), c.limiterBurst),
+			rate.NewLimiter(rate.Every(interval), c.limiterBurst),
+			rate.NewLimiter(rate.Every(interval), c.limiterBurst),
 		}
 	}
 	return c
@@ -127,27 +130,26 @@ func New(opts ...CapOption) *Cap {
 
 // CreateChallenge 创建质询数据
 func (c *Cap) CreateChallenge(ctx context.Context) (*ChallengeData, error) {
-	if c.storage == nil {
-		return nil, ErrStorageNotDefined
-	}
-
-	exp := time.Now().Add(c.challengeExpires).Unix()
+	exp := time.Now().Add(c.challengeExpires).UnixMilli()
 	data := &ChallengeData{
 		Challenge: ChallengeItem{
 			C: c.challengeCount,
 			S: c.challengeSize,
 			D: c.challengeDifficulty,
 		},
-		Expires: exp * 1000,
+		Expires: exp,
 	}
 
 	token, err := generateRandomHex(c.challengeTokenSize)
 	if err != nil {
-		return nil, err
+		return nil, errors.Join(ErrGenerateFailed, err)
 	}
 	data.Token = token
 
-	c.storage.SetChallenge(ctx, token, exp)
+	err = c.storage.SetChallenge(ctx, token, exp)
+	if err != nil {
+		return nil, errors.Join(ErrStorageFailed, err)
+	}
 
 	return data, nil
 }
@@ -156,9 +158,6 @@ func (c *Cap) CreateChallenge(ctx context.Context) (*ChallengeData, error) {
 //   - {token} 质询令牌, 即 ChallengeData.Token
 //   - {solutions} 工作量证明/解方案组
 func (c *Cap) RedeemChallenge(ctx context.Context, token string, solutions []int64) (*TokenData, error) {
-	if c.storage == nil {
-		return nil, ErrStorageNotDefined
-	}
 	if token == "" || len(token) != c.challengeTokenSize {
 		return nil, ErrInvalidChallenge
 	}
@@ -199,14 +198,17 @@ func (c *Cap) RedeemChallenge(ctx context.Context, token string, solutions []int
 		return nil, errors.Join(ErrGenerateFailed, err)
 	}
 	hash := calculateHashHex(vertoken)
-	exp := time.Now().Add(c.tokenExpires).Unix()
+	exp := time.Now().Add(c.tokenExpires).UnixMilli()
 
 	// 保存验证令牌Key(id:hash)
-	c.storage.SetToken(ctx, fmt.Sprintf("%s:%s", id, hash), exp)
+	err = c.storage.SetToken(ctx, fmt.Sprintf("%s:%s", id, hash), exp)
+	if err != nil {
+		return nil, errors.Join(ErrStorageFailed, err)
+	}
 
 	// 返回验证令牌(id:vertoken)
 	return &TokenData{
-		Expires: exp * 1000,
+		Expires: exp,
 		Token:   fmt.Sprintf("%s:%s", id, vertoken),
 	}, nil
 }
@@ -214,9 +216,6 @@ func (c *Cap) RedeemChallenge(ctx context.Context, token string, solutions []int
 // ValidateToken 检查验证令牌
 //   - {token} 验证令牌, 即 TokenData.Token
 func (c *Cap) ValidateToken(ctx context.Context, token string) bool {
-	if c.storage == nil {
-		return false //未定义存储实例
-	}
 	parts := strings.Split(token, ":")
 	if len(parts) != 2 {
 		return false //验证令牌入参错误
@@ -226,12 +225,9 @@ func (c *Cap) ValidateToken(ctx context.Context, token string) bool {
 	hash := calculateHashHex(vertoken)
 	key := fmt.Sprintf("%s:%s", id, hash)
 
-	expTx, exists := c.storage.GetToken(ctx, key, c.tokenVerifyOnce)
-	if !exists || expTx < time.Now().Unix() {
-		return false //验证令牌已过期
-	}
-
-	return true
+	// 检查是否过期
+	expMTx, exists := c.storage.GetToken(ctx, key, c.tokenVerifyOnce)
+	return exists && expMTx >= time.Now().UnixMilli()
 }
 
 // 生成确定性的16进制字串

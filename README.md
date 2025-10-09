@@ -1,9 +1,10 @@
-
 ## Overview
 
-`go-cap` 是 [@cap.js/server](https://github.com/tiagorangel1/cap) 的 Go 语言实现版
+`go-cap` 是 [@cap.js/server](https://github.com/tiagorangel1/cap) 的 Go 语言实现版  
+`cap.js` 是一套工作量证明(PoW)验证码组件  
 
 > **Notice**  
+> 此包基于 `@cap.js/server@2.0.0` 实现, 基本适配其 **2.0.0+** 版本
 > 此包内部依赖 `github.com/redis/go-redis/v9`, 若使用 Redis 需要 `v6.2.0` 以上版本  
 
 > **Reference**  
@@ -76,4 +77,4 @@ func main() {
 
 ## License
 
-参考源项目使用 Appache License 2.0, 请参阅 [LICENSE](./LICENSE) 文件
+参考源项目使用 Apache License 2.0, 请参阅 [LICENSE](./LICENSE) 文件
