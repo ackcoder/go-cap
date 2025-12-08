@@ -45,7 +45,6 @@ func main() {
 	http.HandleFunc("/validate", c.HandleValidateToken())
 
     fmt.Println("go-cap server start...")
-    fmt.Println("go-cap 服务器启动中...")
     
     http.ListenAndServe(":8099", nil)
 }
