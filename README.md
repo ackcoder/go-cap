@@ -1,3 +1,5 @@
+👉👉👉 [English](./README_EN.md) 👈👈👈
+
 ## Overview
 
 `go-cap` 是 [@cap.js/server](https://github.com/tiagorangel1/cap) 的 Go 语言实现版  
